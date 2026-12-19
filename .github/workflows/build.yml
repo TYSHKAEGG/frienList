@@ -1,0 +1,51 @@
+name: build-from-zip
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+
+      - name: find and unpack zip
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | head -n1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "::notice::В корне репозитория нет .zip, пока нечего собирать"
+            exit 0
+          fi
+          echo "Нашёл архив: $ZIP"
+          mkdir -p _proj
+          unzip -q "$ZIP" -d _proj
+          GRADLEW=$(find _proj -name gradlew | head -n1)
+          if [ -z "$GRADLEW" ]; then
+            echo "::error::В архиве не найден gradlew. Проверь, что залит правильный zip"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
+
+      - name: setup jdk
+        if: env.PROJECT_DIR != ''
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+
+      - name: build
+        if: env.PROJECT_DIR != ''
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x ./gradlew
+          ./gradlew build
+
+      - name: upload mod jar
+        if: env.PROJECT_DIR != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: FriendList-mod
+          path: ${{ env.PROJECT_DIR }}/build/libs/*[0-9].jar
+          if-no-files-found: error
