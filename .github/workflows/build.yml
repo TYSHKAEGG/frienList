@@ -35,12 +35,36 @@ jobs:
           java-version: '25'
           distribution: 'microsoft'
 
-      - name: build
+      - name: use google mirror of maven central
+        if: env.PROJECT_DIR != ''
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          allprojects {
+              repositories.configureEach { repo ->
+                  if (repo instanceof MavenArtifactRepository
+                          && repo.url.toString().contains('repo.maven.apache.org')) {
+                      repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          EOF
+
+      - name: build (with retries)
         if: env.PROJECT_DIR != ''
         run: |
           cd "$PROJECT_DIR"
           chmod +x ./gradlew
-          ./gradlew build
+          for i in 1 2 3 4; do
+            echo "=== Попытка сборки $i ==="
+            if ./gradlew build --no-daemon; then
+              exit 0
+            fi
+            echo "Сборка не удалась, жду 30 секунд и пробую снова..."
+            sleep 30
+          done
+          echo "::error::Сборка не удалась после 4 попыток"
+          exit 1
 
       - name: upload mod jar
         if: env.PROJECT_DIR != ''
